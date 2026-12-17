@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServer } from '@/lib/supabase-server';
-import { getTeamFromCookie } from '../_auth';
+import { getTeamFromCookie, refuseWithoutAdmin } from '../_auth';
 
 export async function GET(req: NextRequest) {
   const team = getTeamFromCookie();
@@ -17,6 +17,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const team = getTeamFromCookie();
   if (!team) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const refused = refuseWithoutAdmin();
+  if (refused) return refused;
 
   const db = getSupabaseServer();
   const body = await req.json();

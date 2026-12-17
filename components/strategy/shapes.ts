@@ -14,6 +14,31 @@ export const DRAW_COLORS = [
 
 export const STRAT_TAGS = ['rush', 'default', 'fake', 'save', 'retake', 'split', 'pistols'];
 
+export const TEXT_SIZES = { S: 13, M: 17, L: 25 } as const;
+
+/* ── Steps: the moments of a round, each with its own drawings ── */
+export const MAX_STEPS = 8;
+export const stepOf = (s: StratShape) => s.step ?? 0;
+export const countSteps = (shapes: StratShape[]) => shapes.reduce((n, s) => Math.max(n, stepOf(s) + 1), 1);
+export const onStep = (shapes: StratShape[], step: number) => shapes.filter(s => stepOf(s) === step);
+/** Step 0 is left out of the data, so a strat without steps is saved exactly as before. */
+export function withStep(s: StratShape, step: number): StratShape {
+  const next = { ...s };
+  if (step) next.step = step; else delete next.step;
+  return next;
+}
+/** What is worth saving: no blank note, no empty step in between. */
+export function tidy(shapes: StratShape[]): StratShape[] {
+  const kept = shapes.filter(s => s.type !== 'text' || s.text.trim());
+  const used = Array.from(new Set(kept.map(stepOf))).sort((a, b) => a - b);
+  return kept.map(s => withStep(s, used.indexOf(stepOf(s))));
+}
+
+export const KIND: Record<StratShape['type'], string> = {
+  arrow: 'Arrow', wall: 'Wall', path: 'Line', circle: 'Area', text: 'Note', agent: 'Agent', ability: 'Ability',
+};
+export const nameOf = (s: StratShape) => (s.type === 'agent' ? s.agentName : s.type === 'ability' ? s.abilityName : KIND[s.type]);
+
 /** Moves a shape by an offset, for both point-based and x/y shapes. */
 export function translate(s: StratShape, dx: number, dy: number): StratShape {
   if ('points' in s) return { ...s, points: s.points.map((v, i) => v + (i % 2 ? dy : dx)) };

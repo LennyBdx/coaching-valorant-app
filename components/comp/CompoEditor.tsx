@@ -32,7 +32,7 @@ export default function CompoEditor({ title, backHref, backLabel, initialName = 
   const full = agents.length >= FULL;
   const missing = ROLES.filter(r => !agents.some(a => a.agentRole === r));
 
-  useLeaveGuard(!saving && JSON.stringify([name, agents]) !== JSON.stringify([initialName, initialAgents]));
+  const guard = useLeaveGuard(!saving && JSON.stringify([name, agents]) !== JSON.stringify([initialName, initialAgents]));
 
   function toggle(a: AgentInfo) {
     setError(null);
@@ -163,6 +163,7 @@ export default function CompoEditor({ title, backHref, backLabel, initialName = 
         </div>
         <button type="button" onClick={save} disabled={saving} className="btn btn-md btn-primary">{saving ? 'Saving…' : 'Save compo'}</button>
       </div>
+      {guard.dialog}
     </main>
   );
 }

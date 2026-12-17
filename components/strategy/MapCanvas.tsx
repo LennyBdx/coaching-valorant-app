@@ -1,14 +1,14 @@
 'use client';
 
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { Arrow, Circle as KCircle, Group, Image as KImage, Layer, Line, Stage, Text as KText } from 'react-konva';
+import { Arrow, Circle as KCircle, Group, Image as KImage, Label, Layer, Line, Stage, Tag, Text as KText } from 'react-konva';
 import type Konva from 'konva';
 import { CALLOUTS, type Callout } from '@/lib/data/callouts';
 import { proxied } from '@/lib/data/map-art';
 import { ROLE_COLORS, SLOT_LABELS, type AgentRole } from '@/lib/data/agents';
 import type { ValorantMap } from '@/lib/data/maps';
 import type { StratShape } from '@/lib/types';
-import { SPACE, iconOf } from './shapes';
+import { SPACE, TEXT_SIZES, iconOf } from './shapes';
 
 type PointerEvt = Konva.KonvaEventObject<PointerEvent>;
 type Point = { x: number; y: number };
@@ -17,16 +17,39 @@ interface ShapeProps {
   s: StratShape;
   image?: HTMLImageElement;
   selected?: boolean;
-  /** Grab and move the shape instead of drawing over it. */
-  movable?: boolean;
+  /** Shapes that are grabbed and moved, instead of being drawn over. */
+  movable?: (s: StratShape) => boolean;
+  /** Pixels per unit, so that the handles keep their size on a small map. */
+  scale: number;
   /** Return true when the press was used, so the map does not also react to it. */
   onPress?: (id: string) => boolean;
   onErase?: (id: string) => void;
   onMove?: (id: string, dx: number, dy: number) => void;
   onEditText?: (id: string) => void;
+  /** A handle of the selected shape is being pulled. `pull` is the same during one pull. */
+  onReshape?: (id: string, change: (s: StratShape) => StratShape, pull: number) => void;
 }
 
-function ShapeNode({ s, image, selected, movable, onPress, onErase, onMove, onEditText }: ShapeProps) {
+let pulls = 0;
+
+function Handle({ x, y, scale, onPull }: { x: number; y: number; scale: number; onPull: (x: number, y: number, pull: number) => void }) {
+  const pull = useRef(0);
+  return (
+    <KCircle
+      x={x} y={y} radius={7 / scale} fill="#ffffff" stroke="#15171A" strokeWidth={2 / scale} hitStrokeWidth={22 / scale}
+      draggable
+      onPointerDown={e => { e.cancelBubble = true; }}
+      onDragStart={e => { e.cancelBubble = true; pull.current = ++pulls; }}
+      onDragMove={e => { e.cancelBubble = true; onPull(e.target.x(), e.target.y(), pull.current); }}
+      onDragEnd={e => { e.cancelBubble = true; }}
+      onPointerEnter={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'move'; }}
+      onPointerLeave={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = ''; }}
+    />
+  );
+}
+
+function ShapeNode({ s, image, selected, movable, scale, onPress, onErase, onMove, onEditText, onReshape }: ShapeProps) {
+  const grab = !!movable?.(s);
   const halo = selected ? { shadowColor: '#ffffff', shadowBlur: 14, shadowOpacity: 1 } : {};
   const x = 'x' in s ? s.x : 0;
   const y = 'y' in s ? s.y : 0;
@@ -40,13 +63,13 @@ function ShapeNode({ s, image, selected, movable, onPress, onErase, onMove, onEd
     <Group
       x={x}
       y={y}
-      draggable={movable}
+      draggable={grab}
       onPointerDown={(e: PointerEvt) => { if (e.evt.button === 0 && onPress?.(s.id)) e.cancelBubble = true; }}
       onContextMenu={e => { if (onErase) { e.evt.preventDefault(); onErase(s.id); } }}
       onDblClick={edit}
       onDblTap={edit}
-      onPointerEnter={(e: PointerEvt) => { if (movable) setCursor(e, 'grab'); }}
-      onPointerLeave={(e: PointerEvt) => { if (movable) setCursor(e, ''); }}
+      onPointerEnter={(e: PointerEvt) => { if (grab) setCursor(e, 'grab'); }}
+      onPointerLeave={(e: PointerEvt) => { if (grab) setCursor(e, ''); }}
       onDragEnd={e => {
         const dx = e.target.x() - x;
         const dy = e.target.y() - y;
@@ -70,10 +93,10 @@ function ShapeNode({ s, image, selected, movable, onPress, onErase, onMove, onEd
         <KCircle radius={s.radius} fill={s.color + '30'} stroke={s.color} strokeWidth={2} {...halo} />
       )}
       {s.type === 'text' && (
-        <KText
-          text={s.text} fill={s.color} fontSize={16} fontStyle="bold" fontFamily="Arial, sans-serif"
-          stroke="#101214" strokeWidth={4} fillAfterStrokeEnabled lineJoin="round" hitStrokeWidth={14} {...halo}
-        />
+        <Label>
+          <Tag fill="#15171A" opacity={0.88} cornerRadius={6} stroke={selected ? '#ffffff' : s.color} strokeWidth={selected ? 2 : 1} />
+          <KText text={s.text || ' '} fill={s.color} fontSize={TEXT_SIZES[s.size ?? 'M']} padding={6} fontStyle="600" fontFamily={noteFont()} lineHeight={1.2} />
+        </Label>
       )}
       {s.type === 'agent' && (
         <Token color={ROLE_COLORS[s.agentRole as AgentRole]} image={image} fallback={s.agentName.slice(0, 2)} radius={17} halo={halo} />
@@ -81,9 +104,21 @@ function ShapeNode({ s, image, selected, movable, onPress, onErase, onMove, onEd
       {s.type === 'ability' && (
         <Token color={ROLE_COLORS[s.agentRole as AgentRole]} image={image} fallback={SLOT_LABELS[s.abilitySlot] ?? '?'} radius={14} padded halo={halo} />
       )}
+      {selected && onReshape && s.type === 'circle' && (
+        <Handle x={s.radius} y={0} scale={scale} onPull={(hx, hy, pull) => onReshape(s.id, c => ({ ...c, radius: Math.max(8, Math.hypot(hx, hy)) }) as StratShape, pull)} />
+      )}
+      {selected && onReshape && (s.type === 'arrow' || s.type === 'wall') && [0, 2].map(i => (
+        <Handle
+          key={i} x={s.points[i]} y={s.points[i + 1]} scale={scale}
+          onPull={(hx, hy, pull) => onReshape(s.id, c => ('points' in c ? { ...c, points: c.points.map((v, j) => (j === i ? hx : j === i + 1 ? hy : v)) } : c), pull)}
+        />
+      ))}
     </Group>
   );
 }
+
+/** The body font under its generated name: canvas does not read CSS variables. */
+const noteFont = () => getComputedStyle(document.body).fontFamily;
 
 function Token({ color = '#9BA3AE', image, fallback, radius, padded, halo }: {
   color?: string; image?: HTMLImageElement; fallback: string; radius: number; padded?: boolean; halo: object;
@@ -127,7 +162,7 @@ function useIcons(urls: string[]) {
   };
 }
 
-interface Props extends Omit<ShapeProps, 's' | 'image' | 'selected'> {
+interface Props extends Omit<ShapeProps, 's' | 'image' | 'selected' | 'scale'> {
   map: ValorantMap;
   shapes: StratShape[];
   callouts: boolean;
@@ -135,13 +170,11 @@ interface Props extends Omit<ShapeProps, 's' | 'image' | 'selected'> {
   cursor?: string;
   onDown?: (p: Point) => void;
   onDraw?: (p: Point) => void;
-  /** Overlay placed on the map, given its size in pixels. */
-  overlay?: (size: number) => React.ReactNode;
 }
 
 /** The minimap with everything drawn on it. Always fills the largest square its box allows. */
 export const MapCanvas = forwardRef<Konva.Stage, Props>(function MapCanvas(
-  { map, shapes, callouts, selectedId, cursor, onDown, onDraw, overlay, ...shape }, ref,
+  { map, shapes, callouts, selectedId, cursor, onDown, onDraw, ...shape }, ref,
 ) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(0);
@@ -180,11 +213,10 @@ export const MapCanvas = forwardRef<Konva.Stage, Props>(function MapCanvas(
           >
             <Layer>
               {shapes.map(s => (
-                <ShapeNode key={s.id} s={s} image={icon(iconOf(s))} selected={s.id === selectedId} {...shape} />
+                <ShapeNode key={s.id} s={s} image={icon(iconOf(s))} selected={s.id === selectedId} scale={scale} {...shape} />
               ))}
             </Layer>
           </Stage>
-          {overlay?.(size)}
         </div>
       )}
     </div>

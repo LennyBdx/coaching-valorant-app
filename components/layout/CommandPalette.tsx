@@ -50,7 +50,10 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   function open(entry?: Entry) {
     if (!entry) return;
     onClose();
-    router.push(entry.href);
+    const [path, hash] = entry.href.split('#');
+    // Same page: a real hash change, so that the page can follow it.
+    if (hash && path === window.location.pathname) window.location.hash = hash;
+    else router.push(entry.href);
   }
 
   return (

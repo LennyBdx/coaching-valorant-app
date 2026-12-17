@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
-import { Confirm } from '@/components/ui/Confirm';
 import { LoadError, Skeletons } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { hour, plural } from '@/lib/format';
@@ -93,7 +92,6 @@ function WeekEditor({ name, saved, onSave, onSwitch }: EditorProps) {
   const toast = useToast();
   const [slots, setSlots] = useState<WeekSlots>(saved);
   const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const paint = useRef<{ on: boolean; active: boolean; from: string } | null>(null);
   const handled = useRef(false);
 
@@ -118,7 +116,7 @@ function WeekEditor({ name, saved, onSave, onSwitch }: EditorProps) {
     return () => { window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
   }, []);
 
-  useLeaveGuard(dirty);
+  const guard = useLeaveGuard(dirty);
 
   const parse = (key: string): [string, number] => { const [d, h] = key.split('-'); return [d, Number(h)]; };
   const cellAt = (e: React.PointerEvent) =>
@@ -158,17 +156,15 @@ function WeekEditor({ name, saved, onSave, onSwitch }: EditorProps) {
     }
   }
 
-  const guard = (go: () => void) => { if (dirty) setLeaving(() => go); else go(); };
-
   return (
     <main id="content" className="page py-5 sm:py-7">
-      <button type="button" onClick={() => guard(() => router.push('/planning'))} className="btn btn-sm btn-ghost -ml-3"><ArrowLeft size={17} aria-hidden /> Planning</button>
+      <button type="button" onClick={() => guard.run(() => router.push('/planning'))} className="btn btn-sm btn-ghost -ml-3"><ArrowLeft size={17} aria-hidden /> Planning</button>
       <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
           <h1 className="title text-3xl sm:text-4xl">{name}&apos;s week</h1>
           <p className="mt-2 max-w-read text-soft">Tap the hours you can play, or drag across several. A day or an hour label fills its whole line.</p>
         </div>
-        <button type="button" onClick={() => guard(onSwitch)} className="btn btn-sm btn-secondary">Not {name}?</button>
+        <button type="button" onClick={() => guard.run(onSwitch)} className="btn btn-sm btn-secondary">Not {name}?</button>
       </div>
 
       <div
@@ -214,14 +210,7 @@ function WeekEditor({ name, saved, onSave, onSwitch }: EditorProps) {
         <button type="button" onClick={save} disabled={busy || !dirty} className="btn btn-md btn-primary min-w-[96px]">{busy ? 'Saving' : dirty ? 'Save' : 'Saved'}</button>
       </div>
 
-      <Confirm
-        open={!!leaving}
-        onClose={() => setLeaving(null)}
-        title="Leave without saving?"
-        message="The hours you just changed will be lost."
-        confirmLabel="Leave"
-        onConfirm={() => leaving?.()}
-      />
+      {guard.dialog}
     </main>
   );
 }

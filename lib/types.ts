@@ -73,46 +73,53 @@ export interface AntiStrat {
 
 // ─── Map Strategies (Valoplant) ───────────────────────────────────────────────
 
-export interface ArrowShape {
-  id: string; type: 'arrow';
+interface ShapeBase {
+  id: string;
+  /** Moment of the round it belongs to, from 0. Absent on strats drawn before steps existed. */
+  step?: number;
+}
+
+export interface ArrowShape extends ShapeBase {
+  type: 'arrow';
   points: number[]; // [x1,y1, x2,y2]
   color: string;
 }
 
-export interface WallShape {
-  id: string; type: 'wall';
+export interface WallShape extends ShapeBase {
+  type: 'wall';
   points: number[]; // [x1,y1, x2,y2]
   color: string;
 }
 
-export interface PathShape {
-  id: string; type: 'path';
+export interface PathShape extends ShapeBase {
+  type: 'path';
   points: number[];
   color: string;
 }
 
-export interface CircleShape {
-  id: string; type: 'circle';
+export interface CircleShape extends ShapeBase {
+  type: 'circle';
   x: number; y: number; radius: number;
   color: string;
 }
 
-export interface TextShape {
-  id: string; type: 'text';
+export interface TextShape extends ShapeBase {
+  type: 'text';
   x: number; y: number; text: string;
+  size?: 'S' | 'M' | 'L';
   color: string;
 }
 
-export interface AgentShape {
-  id: string; type: 'agent';
+export interface AgentShape extends ShapeBase {
+  type: 'agent';
   x: number; y: number;
   agentName: string;
   agentRole: string;
   agentIcon: string;
 }
 
-export interface AbilityShape {
-  id: string; type: 'ability';
+export interface AbilityShape extends ShapeBase {
+  type: 'ability';
   x: number; y: number;
   agentName: string;
   agentRole: string;

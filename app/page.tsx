@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight } from 'lucide-react';
+import { AboutEden } from '@/components/home/AboutEden';
 import { antiStrats } from '@/lib/data/anti-strats';
 import { FUNDAMENTALS } from '@/lib/data/fundamentals-nav';
 import { mapSplash } from '@/lib/data/map-art';
@@ -15,13 +15,6 @@ const COUNTS: Record<string, string> = {
   '/fundamentals': plural(FUNDAMENTALS.length, 'topic'),
 };
 
-const CAREER = [
-  { when: '2024 to 2025', what: 'IGL player', detail: 'Two years as in-game leader before moving into coaching' },
-  { when: '2026, EMEA', what: 'Everlasting', detail: 'Top 8 at the EMEA Cash Cup March, Game Changers 2026' },
-  { when: '2026, EMEA', what: 'Twisted Saints X', detail: 'Promotion and relegation prep' },
-  { when: '2026, APAC', what: 'ROZ', detail: 'Top 5–6 at the GC SEA Split 2 Main Event' },
-];
-
 export default function HomePage() {
   return (
     <>
@@ -34,6 +27,7 @@ export default function HomePage() {
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href="/strategies" className="btn btn-md btn-primary">Open the strat book</Link>
               <Link href="/anti-strats" className="btn btn-md btn-secondary">Prepare an opponent</Link>
+              <a href="#eden1" className="btn btn-md btn-ghost !text-ink">Who is Eden1?</a>
             </div>
           </div>
         </section>
@@ -71,31 +65,7 @@ export default function HomePage() {
           </ul>
         </section>
 
-        <section className="bg-panel">
-          <div className="page grid gap-x-16 gap-y-9 py-14 sm:py-20 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">
-            <div>
-              <h2 className="title text-3xl">About Eden1</h2>
-              <p className="mt-3 max-w-[42ch] text-[17px] leading-relaxed text-soft">
-                Valorant coach in Game Changers 2026, EMEA then APAC, after two years as an IGL player.
-              </p>
-              <div className="mt-6 flex flex-wrap gap-3">
-                <a href="https://www.vlr.gg/player/4604/eden1" target="_blank" rel="noopener noreferrer" className="btn btn-md btn-secondary">VLR.gg profile <ArrowUpRight size={17} aria-hidden /></a>
-                <a href="https://x.com/Edenn_FPS" target="_blank" rel="noopener noreferrer" className="btn btn-md btn-secondary">@Edenn_FPS on X <ArrowUpRight size={17} aria-hidden /></a>
-              </div>
-            </div>
-            <ol className="divide-y divide-line border-y border-line">
-              {CAREER.map(c => (
-                <li key={c.what} className="grid gap-x-6 gap-y-0.5 py-4 sm:grid-cols-[140px_minmax(0,1fr)]">
-                  <span className="text-muted sm:pt-0.5">{c.when}</span>
-                  <span>
-                    <span className="title block text-xl leading-tight">{c.what}</span>
-                    <span className="mt-0.5 block text-soft">{c.detail}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+        <AboutEden />
       </main>
       <footer className="page py-7 text-[15px] text-muted">Eden1 Coaching Hub, by Eden1</footer>
     </>

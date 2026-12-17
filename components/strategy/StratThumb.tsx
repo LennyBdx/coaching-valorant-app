@@ -1,7 +1,7 @@
 import Image from 'next/image';
 import { ROLE_COLORS, type AgentRole } from '@/lib/data/agents';
 import type { StratShape } from '@/lib/types';
-import { SPACE, iconOf } from './shapes';
+import { SPACE, iconOf, onStep } from './shapes';
 
 /** Small still of a strat: the minimap and its drawings, without loading the canvas library. */
 export function StratThumb({ mapImage, shapes }: { mapImage: string; shapes: StratShape[] }) {
@@ -9,7 +9,7 @@ export function StratThumb({ mapImage, shapes }: { mapImage: string; shapes: Str
     <span className="relative block aspect-square w-full">
       <Image src={mapImage} alt="" fill sizes="320px" className="object-contain opacity-70" />
       <svg viewBox={`0 0 ${SPACE} ${SPACE}`} className="absolute inset-0 size-full" aria-hidden>
-        {shapes.map(s => <ThumbShape key={s.id} s={s} />)}
+        {onStep(shapes, 0).map(s => <ThumbShape key={s.id} s={s} />)}
       </svg>
     </span>
   );

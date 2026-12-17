@@ -10,11 +10,12 @@ interface Props {
   title: string;
   message: string;
   confirmLabel: string;
+  cancelLabel?: string;
   /** May reject: the dialog then stays open and the error is announced. */
   onConfirm: () => void | Promise<void>;
 }
 
-export function Confirm({ open, onClose, title, message, confirmLabel, onConfirm }: Props) {
+export function Confirm({ open, onClose, title, message, confirmLabel, cancelLabel = 'Cancel', onConfirm }: Props) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
 
@@ -34,7 +35,7 @@ export function Confirm({ open, onClose, title, message, confirmLabel, onConfirm
     <Dialog open={open} onClose={onClose} title={title}>
       <p className="text-soft">{message}</p>
       <div className="mt-6 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="btn btn-md btn-secondary">Cancel</button>
+        <button type="button" onClick={onClose} className="btn btn-md btn-secondary">{cancelLabel}</button>
         <button type="button" onClick={run} disabled={busy} className="btn btn-md btn-danger">{confirmLabel}</button>
       </div>
     </Dialog>

@@ -1,7 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { validateAdminCode } from '@/app/actions/validateAdminCode';
+import { leaveAdmin, validateAdminCode } from '@/app/actions/validateAdminCode';
+import { ADMIN_REFUSED } from '@/lib/api';
 import { CodeForm } from '@/components/ui/CodeForm';
 import { Dialog } from '@/components/ui/Dialog';
 
@@ -24,6 +25,18 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { setOn(sessionStorage.getItem(KEY) === '1'); }, []);
 
+  // The server has the last word: when its session is over, ask for the code again.
+  useEffect(() => {
+    const refused = () => {
+      sessionStorage.removeItem(KEY);
+      pending.current = undefined;
+      setOn(false);
+      setAsking(true);
+    };
+    window.addEventListener(ADMIN_REFUSED, refused);
+    return () => window.removeEventListener(ADMIN_REFUSED, refused);
+  }, []);
+
   const request = useCallback((action?: () => void) => {
     if (on) { action?.(); return; }
     pending.current = action;
@@ -33,6 +46,7 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
   const leave = useCallback(() => {
     sessionStorage.removeItem(KEY);
     setOn(false);
+    void leaveAdmin().catch(() => {});
   }, []);
 
   const value = useMemo(() => ({ on, request, leave }), [on, request, leave]);
@@ -42,7 +56,7 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
       {children}
       <Dialog open={asking} onClose={() => { pending.current = undefined; setAsking(false); }} title="Coach mode">
         <p className="mb-5 text-soft">
-          Enter the admin code to add, edit or delete. You will not be asked again in this tab.
+          Enter the admin code to add, edit or delete. You will not be asked again in this tab for 12 hours.
         </p>
         <CodeForm
           label="Admin code"

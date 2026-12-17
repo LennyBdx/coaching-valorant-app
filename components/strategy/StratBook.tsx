@@ -15,7 +15,7 @@ import { plural, shortDate } from '@/lib/format';
 import { useStrategies } from '@/lib/hooks/useStrategies';
 import type { MapStrategy } from '@/lib/types';
 import { StratThumb } from './StratThumb';
-import { STRAT_TAGS } from './shapes';
+import { STRAT_TAGS, countSteps } from './shapes';
 
 type SideFilter = 'all' | 'attack' | 'defense';
 
@@ -128,6 +128,7 @@ export function StratBook({ map }: { map: ValorantMap }) {
                   </h2>
                   <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm text-muted">
                     <SideTag side={s.side} />
+                    {countSteps(s.shapes) > 1 && <span className="text-soft">{countSteps(s.shapes)} steps</span>}
                     {s.tags.length > 0 && <span className="text-soft">{s.tags.join(', ')}</span>}
                   </div>
                   <div className="mt-auto flex items-center pt-3 text-sm text-muted">

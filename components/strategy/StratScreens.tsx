@@ -15,7 +15,7 @@ import { getAgent } from '@/lib/data/agents';
 import type { ValorantMap } from '@/lib/data/maps';
 import { shortDate } from '@/lib/format';
 import { useStrategies } from '@/lib/hooks/useStrategies';
-import type { StratDraft } from './MapEditor';
+import { clearDraft, type StratDraft } from './draft';
 import { castOf } from './shapes';
 
 const Loading = () => <div className="page py-6"><Skeletons count={1} className="h-[70dvh]" /></div>;
@@ -61,7 +61,7 @@ export function StratView({ map, id }: { map: ValorantMap; id: string }) {
   return (
     <main id="content" className="mx-auto grid w-full max-w-[1320px] gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8 lg:px-8">
       <div className="min-w-0">
-        <MapViewer map={map} name={strat.name} shapes={strat.shapes} />
+        <MapViewer key={id} map={map} name={strat.name} shapes={strat.shapes} />
       </div>
 
       <aside className="flex flex-col gap-6 max-lg:order-first">
@@ -138,7 +138,7 @@ export function StratView({ map, id }: { map: ValorantMap; id: string }) {
 }
 
 /** Waits for the save before leaving, so the next page always shows it. */
-function useSave(action: (draft: StratDraft) => Promise<string>) {
+function useSave(draftKey: string, action: (draft: StratDraft) => Promise<string>) {
   const router = useRouter();
   const coach = useCoach();
   const toast = useToast();
@@ -147,7 +147,9 @@ function useSave(action: (draft: StratDraft) => Promise<string>) {
   const save = (draft: StratDraft) => coach.request(async () => {
     setSaving(true);
     try {
-      router.push(await action(draft));
+      const href = await action(draft);
+      clearDraft(draftKey);
+      router.push(href);
       toast('Strat saved');
     } catch {
       setSaving(false);
@@ -160,11 +162,12 @@ function useSave(action: (draft: StratDraft) => Promise<string>) {
 
 export function StratCreate({ map }: { map: ValorantMap }) {
   const { status, add } = useStrategies(map.slug);
-  const { saving, save } = useSave(async draft => {
+  const draftKey = `${map.slug}/new`;
+  const { saving, save } = useSave(draftKey, async draft => {
     const created = await add({ ...draft, mapSlug: map.slug, mapName: map.name });
     return `/strategies/${map.slug}/${created.id}`;
   });
-  return <MapEditor map={map} backHref={`/strategies/${map.slug}`} backLabel={`${map.name} strats`} saving={saving || status === 'loading'} onSave={save} />;
+  return <MapEditor map={map} backHref={`/strategies/${map.slug}`} backLabel={`${map.name} strats`} draftKey={draftKey} saving={saving || status === 'loading'} onSave={save} />;
 }
 
 export function StratEdit({ map, id }: { map: ValorantMap; id: string }) {
@@ -175,7 +178,8 @@ export function StratEdit({ map, id }: { map: ValorantMap; id: string }) {
   useEffect(() => {
     if (strat) setInitial(prev => prev ?? { name: strat.name, side: strat.side, shapes: strat.shapes, tags: strat.tags });
   }, [strat]);
-  const { saving, save } = useSave(async draft => {
+  const draftKey = `${map.slug}/${id}`;
+  const { saving, save } = useSave(draftKey, async draft => {
     await update(id, draft);
     return `/strategies/${map.slug}/${id}`;
   });
@@ -183,5 +187,5 @@ export function StratEdit({ map, id }: { map: ValorantMap; id: string }) {
   if (status === 'error') return <main id="content" className="page py-10"><LoadError onRetry={reload} /></main>;
   if (status === 'ready' && !strat) return <NotFound map={map} />;
   if (!initial) return <Loading />;
-  return <MapEditor map={map} backHref={`/strategies/${map.slug}/${id}`} backLabel="Back" initial={initial} saving={saving} onSave={save} />;
+  return <MapEditor map={map} backHref={`/strategies/${map.slug}/${id}`} backLabel="Back" draftKey={draftKey} initial={initial} saving={saving} onSave={save} />;
 }
