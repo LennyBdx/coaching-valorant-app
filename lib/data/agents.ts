@@ -36,9 +36,9 @@ export const AGENTS: AgentInfo[] = [
     name: 'Jett', role: 'Duelist',
     icon: 'https://media.valorant-api.com/agents/add6443a-41bd-e414-f6ad-e58d267f4e95/displayicon.png',
     abilities: [
-      ab('Grenade',  'Updraft',     url('add6443a-41bd-e414-f6ad-e58d267f4e95', 'Grenade')),
-      ab('Ability1', 'Tailwind',    url('add6443a-41bd-e414-f6ad-e58d267f4e95', 'Ability1')),
-      ab('Ability2', 'Cloudburst',  url('add6443a-41bd-e414-f6ad-e58d267f4e95', 'Ability2')),
+      ab('Grenade',  'Cloudburst',     url('add6443a-41bd-e414-f6ad-e58d267f4e95', 'Grenade')),
+      ab('Ability1', 'Updraft',    url('add6443a-41bd-e414-f6ad-e58d267f4e95', 'Ability1')),
+      ab('Ability2', 'Tailwind',  url('add6443a-41bd-e414-f6ad-e58d267f4e95', 'Ability2')),
       ab('Ultimate', 'Blade Storm', url('add6443a-41bd-e414-f6ad-e58d267f4e95', 'Ultimate')),
     ],
   },
@@ -67,8 +67,8 @@ export const AGENTS: AgentInfo[] = [
     icon: 'https://media.valorant-api.com/agents/eb93336a-449b-9c1b-0a54-a891f7921d69/displayicon.png',
     abilities: [
       ab('Grenade',  'Blaze',       url('eb93336a-449b-9c1b-0a54-a891f7921d69', 'Grenade')),
-      ab('Ability1', 'Curveball',   url('eb93336a-449b-9c1b-0a54-a891f7921d69', 'Ability1')),
-      ab('Ability2', 'Hot Hands',   url('eb93336a-449b-9c1b-0a54-a891f7921d69', 'Ability2')),
+      ab('Ability1', 'Hot Hands',   url('eb93336a-449b-9c1b-0a54-a891f7921d69', 'Ability1')),
+      ab('Ability2', 'Curveball',   url('eb93336a-449b-9c1b-0a54-a891f7921d69', 'Ability2')),
       ab('Ultimate', 'Run It Back', url('eb93336a-449b-9c1b-0a54-a891f7921d69', 'Ultimate')),
     ],
   },
@@ -104,6 +104,26 @@ export const AGENTS: AgentInfo[] = [
   },
 
 
+  {
+    name: 'Yoru', role: 'Duelist',
+    icon: 'https://media.valorant-api.com/agents/7f94d92c-4234-0a36-9646-3a87eb8b5c89/displayicon.png',
+    abilities: [
+      ab('Grenade', 'Fakeout', url('7f94d92c-4234-0a36-9646-3a87eb8b5c89', 'Grenade')),
+      ab('Ability1', 'Blindside', url('7f94d92c-4234-0a36-9646-3a87eb8b5c89', 'Ability1')),
+      ab('Ability2', 'Gatecrash', url('7f94d92c-4234-0a36-9646-3a87eb8b5c89', 'Ability2')),
+      ab('Ultimate', 'Dimensional Drift', url('7f94d92c-4234-0a36-9646-3a87eb8b5c89', 'Ultimate')),
+    ],
+  },
+  {
+    name: 'Hush', role: 'Duelist',
+    icon: 'https://media.valorant-api.com/agents/ddd5a15c-4fbe-42fa-3789-11a55ca5ee04/displayicon.png',
+    abilities: [
+      ab('Grenade', 'Flow', url('ddd5a15c-4fbe-42fa-3789-11a55ca5ee04', 'Grenade')),
+      ab('Ability1', 'Flashbulb', url('ddd5a15c-4fbe-42fa-3789-11a55ca5ee04', 'Ability1')),
+      ab('Ability2', 'Displacement', url('ddd5a15c-4fbe-42fa-3789-11a55ca5ee04', 'Ability2')),
+      ab('Ultimate', 'Suspension', url('ddd5a15c-4fbe-42fa-3789-11a55ca5ee04', 'Ultimate')),
+    ],
+  },
   // ── Controllers ──
   {
     name: 'Astra', role: 'Controller',
@@ -320,3 +340,12 @@ export const AGENTS: AgentInfo[] = [
     ],
   },
 ];
+
+const BY_NAME = new Map(AGENTS.map(a => [a.name.toLowerCase(), a]));
+
+export const ROLES: AgentRole[] = ['Duelist', 'Initiator', 'Controller', 'Sentinel'];
+
+export function getAgent(name: string): AgentInfo | undefined {
+  const key = name.toLowerCase();
+  return BY_NAME.get(key === 'kj' ? 'killjoy' : key);
+}

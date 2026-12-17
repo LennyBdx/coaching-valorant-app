@@ -1,448 +1,432 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
-import { Stage, Layer, Arrow, Line, Circle as KCircle, Text as KText, Group, Image as KImage } from 'react-konva';
-import type Konva from 'konva';
-import { AGENTS, ROLE_COLORS, SLOT_LABELS, type AgentRole } from '@/lib/data/agents';
-import type { AbilityInfo } from '@/lib/data/agents';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft, Circle, Eraser, MousePointer2, MoveUpRight, Pencil, Redo2, Slash, Trash2, Type, Undo2, type LucideIcon,
+} from 'lucide-react';
+import { AgentAvatar } from '@/components/ui/AgentAvatar';
+import { Confirm } from '@/components/ui/Confirm';
+import { Chip, Segmented } from '@/components/ui/Segmented';
+import { AGENTS, ROLES, SLOT_LABELS, type AbilityInfo, type AgentInfo, type AgentRole } from '@/lib/data/agents';
+import type { ValorantMap } from '@/lib/data/maps';
 import type { StratShape } from '@/lib/types';
-import Modal from '@/components/ui/Modal';
+import { useLeaveGuard } from '@/lib/hooks/useLeaveGuard';
+import { MapCanvas } from './MapCanvas';
+import { DRAW_COLORS, SPACE, STRAT_TAGS, translate } from './shapes';
+import { useCallouts } from './useCallouts';
 
-type Tool = 'arrow' | 'path' | 'circle' | 'text' | 'agent' | 'wall';
+type Tool = 'select' | 'arrow' | 'path' | 'circle' | 'wall' | 'text' | 'erase' | 'agent';
 
-const CANVAS = 680;
-
-const TOOLS: { id: Tool; icon: string; label: string }[] = [
-  { id: 'arrow',  icon: '→', label: 'Arrow'  },
-  { id: 'path',   icon: '✏', label: 'Path'   },
-  { id: 'circle', icon: '◯', label: 'Area'   },
-  { id: 'text',   icon: 'T', label: 'Text'   },
-  { id: 'wall',   icon: '▬', label: 'Wall'   },
-  { id: 'agent',  icon: '⬟', label: 'Agent'  },
+const TOOLS: { id: Tool; key: string; icon: LucideIcon; label: string; hint: string }[] = [
+  { id: 'select', key: 'v', icon: MousePointer2, label: 'Move',  hint: 'Drag a drawing to move it. Click it, then press Delete to remove it.' },
+  { id: 'arrow',  key: 'a', icon: MoveUpRight,   label: 'Arrow', hint: 'Press on the start point and drag to the end point.' },
+  { id: 'path',   key: 'p', icon: Pencil,        label: 'Pen',   hint: 'Press and draw freely.' },
+  { id: 'circle', key: 'c', icon: Circle,        label: 'Area',  hint: 'Press on the centre and drag to set the size.' },
+  { id: 'wall',   key: 'w', icon: Slash,         label: 'Wall',  hint: 'Press at one end and drag to the other.' },
+  { id: 'text',   key: 't', icon: Type,          label: 'Text',  hint: 'Click where the note goes. Double-click a note with Move to edit it.' },
+  { id: 'erase',  key: 'e', icon: Eraser,        label: 'Erase', hint: 'Click a drawing to remove it. Right-click does the same with any tool.' },
 ];
 
-const COLORS = ['#e8ff47', '#ff4757', '#4ecdc4', '#ff9f43', '#a29bfe', '#ffffff'];
-
-const label: React.CSSProperties = {
-  fontFamily: 'var(--font-dm-mono)',
-  fontSize: '9px',
-  letterSpacing: '2px',
-  textTransform: 'uppercase',
-  color: '#5a5f72',
-};
-
-const btnBase: React.CSSProperties = {
-  padding: '7px 14px',
-  background: 'transparent',
-  border: '1px solid #1e2128',
-  borderRadius: '6px',
-  color: '#5a5f72',
-  fontFamily: 'var(--font-dm-mono)',
-  fontSize: '11px',
-  letterSpacing: '1px',
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-};
-
-const STRAT_TAGS = ['rush', 'default', 'fake', 'save', 'retake', 'split', 'pistols'] as const;
-
-interface Props {
-  mapImageUrl: string;
-  initialName?: string;
-  initialSide?: 'attack' | 'defense';
-  initialShapes?: StratShape[];
-  initialTags?: string[];
-  onSave: (name: string, side: 'attack' | 'defense', shapes: StratShape[], tags: string[]) => void;
+export interface StratDraft {
+  name: string;
+  side: 'attack' | 'defense';
+  shapes: StratShape[];
+  tags: string[];
 }
 
-export default function MapEditor({ mapImageUrl, onSave, initialName = '', initialSide = 'attack', initialShapes = [], initialTags = [] }: Props) {
-  const [tool, setTool]           = useState<Tool>('arrow');
-  const [color, setColor]         = useState('#e8ff47');
-  const [shapes, setShapes]       = useState<StratShape[]>(initialShapes);
-  const [preview, setPreview]     = useState<StratShape | null>(null);
-  const [selAgent, setSelAgent]   = useState<typeof AGENTS[0] | null>(null);
-  const [selAbility, setSelAbility] = useState<AbilityInfo | null>(null);
-  const [side, setSide]           = useState<'attack' | 'defense'>(initialSide);
-  const [stratName, setStratName] = useState(initialName);
-  const [tags, setTags]           = useState<string[]>(initialTags);
-  const [textPos, setTextPos]     = useState<{ x: number; y: number; sx: number; sy: number } | null>(null);
-  const [textVal, setTextVal]     = useState('');
-  const [alertOpen, setAlertOpen] = useState(false);
+interface Props {
+  map: ValorantMap;
+  backHref: string;
+  backLabel: string;
+  initial?: StratDraft;
+  saving: boolean;
+  onSave: (draft: StratDraft) => void;
+}
 
-  const stageRef    = useRef<Konva.Stage>(null);
-  const textInputRef = useRef<HTMLInputElement>(null);
+interface History { past: StratShape[][]; now: StratShape[]; next: StratShape[][] }
 
-  useEffect(() => {
-    if (textPos) requestAnimationFrame(() => textInputRef.current?.focus());
-  }, [textPos]);
+const uid = () => crypto.randomUUID();
+const BLANK: StratDraft = { name: '', side: 'attack', shapes: [], tags: [] };
 
-  useEffect(() => {
-    if (!selAgent) return;
-    loadImg(selAgent.icon);
-    selAgent.abilities.forEach(a => loadImg(a.icon));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selAgent]);
-  const drawing   = useRef(false);
-  const origin    = useRef<number[]>([]);
-  const pathPts   = useRef<number[]>([]);
-  const imgCache  = useRef<Record<string, HTMLImageElement>>({});
-  const [, bump]  = useState(0);
+export default function MapEditor({ map, backHref, backLabel, initial = BLANK, saving, onSave }: Props) {
+  const [name, setName] = useState(initial.name);
+  const [side, setSide] = useState(initial.side);
+  const [tags, setTags] = useState(initial.tags);
+  const [history, setHistory] = useState<History>({ past: [], now: initial.shapes, next: [] });
+  const [tool, setTool] = useState<Tool>('arrow');
+  const [color, setColor] = useState(DRAW_COLORS[0].value);
+  const [agent, setAgent] = useState<AgentInfo | null>(null);
+  const [ability, setAbility] = useState<AbilityInfo | null>(null);
+  const [role, setRole] = useState<AgentRole | 'all'>('all');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [preview, setPreview] = useState<StratShape | null>(null);
+  const [note, setNote] = useState<{ id: string | null; x: number; y: number; value: string } | null>(null);
+  const [nameError, setNameError] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [callouts, toggleCallouts] = useCallouts();
+  const nameInput = useRef<HTMLInputElement>(null);
+  const agentPanel = useRef<HTMLElement>(null);
+  const noteInput = useRef<HTMLInputElement>(null);
+  const drawing = useRef<StratShape | null>(null);
 
-  const getPos = () => stageRef.current?.getPointerPosition() ?? null;
+  const shapes = history.now;
 
-  function loadImg(url: string) {
-    if (imgCache.current[url]) return;
-    const img = new window.Image();
-    img.src = url;
-    img.onload = () => { imgCache.current[url] = img; bump(n => n + 1); };
+  const commit = (change: (prev: StratShape[]) => StratShape[]) =>
+    setHistory(h => ({ past: [...h.past.slice(-99), h.now], now: change(h.now), next: [] }));
+
+  function undo() {
+    setSelected(null);
+    setHistory(h => (h.past.length ? { past: h.past.slice(0, -1), now: h.past[h.past.length - 1], next: [h.now, ...h.next] } : h));
   }
 
-  function pickTool(t: Tool) {
+  function redo() {
+    setSelected(null);
+    setHistory(h => (h.next.length ? { past: [...h.past, h.now], now: h.next[0], next: h.next.slice(1) } : h));
+  }
+
+  function erase(id: string) {
+    commit(prev => prev.filter(s => s.id !== id));
+    setSelected(null);
+  }
+
+  function pick(t: Tool) {
     setTool(t);
-    if (t !== 'agent') { setSelAgent(null); setSelAbility(null); }
+    setSelected(null);
+    if (t !== 'agent') { setAgent(null); setAbility(null); }
   }
 
-  function handleDown(e: Konva.KonvaEventObject<MouseEvent>) {
-    const p = getPos(); if (!p) return;
-    if (tool === 'text') {
-      setTextPos({ x: p.x, y: p.y, sx: e.evt.clientX, sy: e.evt.clientY });
-      setTextVal('');
+  function placeAgent(a: AgentInfo) {
+    setTool('agent');
+    setSelected(null);
+    setAgent(a);
+    setAbility(null);
+    // On a phone the abilities are above the list: bring them back under the map.
+    if (window.innerWidth < 1024) agentPanel.current?.scrollIntoView({ block: 'start' });
+  }
+
+  /* ── Warn before losing work ── */
+  const dirty = useMemo(
+    () => JSON.stringify([name, side, tags, shapes]) !== JSON.stringify([initial.name, initial.side, initial.tags, initial.shapes]),
+    [name, side, tags, shapes, initial],
+  );
+  useLeaveGuard(dirty && !saving);
+
+  /* ── Window listeners read the latest state through refs ── */
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKey.current = e => {
+    if ((e.target as HTMLElement).closest('input:not([type="checkbox"]), textarea, dialog')) return;
+    const k = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+      if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      if (k === 'y') { e.preventDefault(); redo(); }
       return;
     }
-    if (tool === 'agent' && selAgent) {
-      if (selAbility) {
-        loadImg(selAbility.icon);
-        setShapes(prev => [...prev, { id: uid(), type: 'ability', x: p.x, y: p.y, agentName: selAgent.name, agentRole: selAgent.role, abilityName: selAbility.name, abilitySlot: selAbility.slot, abilityIcon: selAbility.icon }]);
-      } else {
-        loadImg(selAgent.icon);
-        setShapes(prev => [...prev, { id: uid(), type: 'agent', x: p.x, y: p.y, agentName: selAgent.name, agentRole: selAgent.role, agentIcon: selAgent.icon }]);
-      }
-      return;
-    }
-    drawing.current = true;
-    origin.current  = [p.x, p.y];
-    pathPts.current = [p.x, p.y];
-  }
+    if (e.altKey) return;
+    if ((k === 'delete' || k === 'backspace') && selected) { e.preventDefault(); erase(selected); return; }
+    if (k === 'escape') { pick('select'); return; }
+    const t = TOOLS.find(x => x.key === k);
+    if (t) pick(t.id);
+  };
 
-  function handleMove() {
-    if (!drawing.current) return;
-    const p = getPos(); if (!p) return;
-    if (tool === 'arrow') {
-      setPreview({ id: '_', type: 'arrow', points: [origin.current[0], origin.current[1], p.x, p.y], color });
-    } else if (tool === 'wall') {
-      setPreview({ id: '_', type: 'wall', points: [origin.current[0], origin.current[1], p.x, p.y], color });
-    } else if (tool === 'path') {
-      pathPts.current = [...pathPts.current, p.x, p.y];
-      setPreview({ id: '_', type: 'path', points: [...pathPts.current], color });
-    } else if (tool === 'circle') {
-      const r = Math.hypot(p.x - origin.current[0], p.y - origin.current[1]);
-      setPreview({ id: '_', type: 'circle', x: origin.current[0], y: origin.current[1], radius: Math.max(r, 4), color });
-    }
-  }
+  const onRelease = useRef<() => void>(() => {});
+  onRelease.current = () => {
+    const s = drawing.current;
+    drawing.current = null;
+    if (!s) return;
+    setPreview(null);
+    // A simple click is not a drawing.
+    const span = s.type === 'circle' ? s.radius
+      : 'points' in s ? Math.max(...s.points.map((v, i) => Math.abs(v - s.points[i % 2]))) : 0;
+    if (span >= 5) commit(prev => [...prev, s]);
+  };
 
-  function handleUp() {
-    if (!drawing.current) return;
-    drawing.current = false;
-    if (preview) { setShapes(prev => [...prev, { ...preview, id: uid() }]); setPreview(null); }
-    pathPts.current = [];
-  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => onKey.current(e);
+    const release = () => onRelease.current(); // also when released outside the map
+    window.addEventListener('keydown', key);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+  }, []);
 
-  function confirmText() {
-    if (textPos && textVal.trim())
-      setShapes(prev => [...prev, { id: uid(), type: 'text', x: textPos.x, y: textPos.y, text: textVal, color }]);
-    setTextPos(null); setTextVal('');
-  }
-
-  function moveShape(id: string, x: number, y: number) {
-    setShapes(prev => prev.map(s => {
-      if (s.id !== id) return s;
-      if (s.type === 'agent' || s.type === 'ability' || s.type === 'text') return { ...s, x, y };
-      return s;
-    }));
-  }
-
-  function handleSave() {
-    if (!stratName.trim()) { setAlertOpen(true); return; }
-    onSave(stratName, side, shapes, tags);
-  }
-
-  function renderShape(s: StratShape) {
-    switch (s.type) {
-      case 'arrow':
-        return <Arrow key={s.id} points={s.points} stroke={s.color} fill={s.color} strokeWidth={3} pointerLength={14} pointerWidth={10} lineCap="round" />;
-      case 'wall': {
-        const [wx1, wy1, wx2, wy2] = s.points;
-        return (
-          <Group key={s.id}>
-            <Line points={[wx1, wy1, wx2, wy2]} stroke={s.color} strokeWidth={14} opacity={0.18} lineCap="butt" />
-            <Line points={[wx1, wy1, wx2, wy2]} stroke={s.color} strokeWidth={3} opacity={0.95} lineCap="butt" dash={[10, 5]} />
-          </Group>
-        );
-      }
-      case 'path':
-        return <Line key={s.id} points={s.points} stroke={s.color} strokeWidth={3} tension={0.4} lineCap="round" lineJoin="round" />;
-      case 'circle':
-        return <KCircle key={s.id} x={s.x} y={s.y} radius={s.radius} fill={s.color + '28'} stroke={s.color} strokeWidth={2} />;
+  /* ── Drawing ── */
+  function down({ x, y }: { x: number; y: number }) {
+    if (note) { closeNote(true); return; } // this press only closes the note being typed
+    switch (tool) {
+      case 'select':
+        setSelected(null);
+        break;
       case 'text':
-        return (
-          <KText key={s.id} x={s.x} y={s.y} text={s.text} fill={s.color} fontSize={15} fontStyle="bold"
-            shadowColor="#000" shadowBlur={6} shadowOpacity={1}
-            draggable
-            onMouseDown={e => { e.cancelBubble = true; }}
-            onMouseEnter={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grab'; }}
-            onMouseLeave={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = ''; }}
-            onDragStart={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grabbing'; }}
-            onDragEnd={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grab'; moveShape(s.id, e.target.x(), e.target.y()); }}
-          />
-        );
-      case 'ability': {
-        const img = imgCache.current[s.abilityIcon];
-        const rc  = ROLE_COLORS[s.agentRole as AgentRole] ?? '#5a5f72';
-        return (
-          <Group key={s.id} x={s.x} y={s.y} draggable
-            onMouseDown={e => { e.cancelBubble = true; }}
-            onMouseEnter={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grab'; }}
-            onMouseLeave={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = ''; }}
-            onDragStart={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grabbing'; }}
-            onDragEnd={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grab'; moveShape(s.id, e.target.x(), e.target.y()); }}
-          >
-            <KCircle radius={16} fill={rc + '40'} stroke={rc} strokeWidth={2} />
-            {img
-              ? <KImage image={img} x={-12} y={-12} width={24} height={24} />
-              : <KText x={-16} y={-6} width={32} text={SLOT_LABELS[s.abilitySlot] ?? '?'} fontSize={10} fontStyle="bold" fill="#fff" align="center" />
-            }
-            <KText x={9} y={-16} text={SLOT_LABELS[s.abilitySlot] ?? ''} fontSize={8} fontStyle="bold" fill={rc} />
-          </Group>
-        );
-      }
-      case 'agent': {
-        const img = imgCache.current[s.agentIcon];
-        const rc  = ROLE_COLORS[s.agentRole as AgentRole] ?? '#5a5f72';
-        return (
-          <Group
-            key={s.id}
-            x={s.x} y={s.y}
-            draggable
-            onMouseDown={e => { e.cancelBubble = true; }}
-            onMouseEnter={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grab'; }}
-            onMouseLeave={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = ''; }}
-            onDragStart={e => { const st = e.target.getStage(); if (st) st.container().style.cursor = 'grabbing'; }}
-            onDragEnd={e => {
-              const st = e.target.getStage(); if (st) st.container().style.cursor = 'grab';
-              moveShape(s.id, e.target.x(), e.target.y());
-            }}
-          >
-            <KCircle radius={15} fill={rc} stroke="#0a0b0e" strokeWidth={2} />
-            {img
-              ? <KImage image={img} x={-12} y={-12} width={24} height={24} />
-              : <KText x={-15} y={-6} width={30} text={s.agentName.slice(0, 3).toUpperCase()} fontSize={9} fontStyle="bold" fill="#0a0b0e" align="center" />
-            }
-          </Group>
-        );
-      }
+        setNote({ id: null, x, y, value: '' });
+        break;
+      case 'agent':
+        if (!agent) break;
+        commit(prev => [...prev, ability
+          ? { id: uid(), type: 'ability', x, y, agentName: agent.name, agentRole: agent.role, abilityName: ability.name, abilitySlot: ability.slot, abilityIcon: ability.icon }
+          : { id: uid(), type: 'agent', x, y, agentName: agent.name, agentRole: agent.role, agentIcon: agent.icon }]);
+        break;
+      case 'circle':
+        drawing.current = { id: uid(), type: 'circle', x, y, radius: 0, color };
+        break;
+      case 'arrow':
+      case 'wall':
+      case 'path':
+        drawing.current = { id: uid(), type: tool, points: [x, y], color };
+        break;
     }
   }
 
-  const allShapes = preview ? [...shapes, preview] : shapes;
-  const cursor = tool === 'text' ? 'text' : tool === 'agent' ? (selAgent ? 'crosshair' : 'not-allowed') : 'crosshair';
+  function draw({ x, y }: { x: number; y: number }) {
+    const s = drawing.current;
+    if (!s) return;
+    let next: StratShape = s;
+    if (s.type === 'path') next = { ...s, points: [...s.points, x, y] };
+    else if (s.type === 'arrow' || s.type === 'wall') next = { ...s, points: [s.points[0], s.points[1], x, y] };
+    else if (s.type === 'circle') next = { ...s, radius: Math.hypot(x - s.x, y - s.y) };
+    drawing.current = next;
+    setPreview(next);
+  }
+
+  function closeNote(keep: boolean) {
+    if (!note) return;
+    const { id, x, y, value } = note;
+    const text = value.trim();
+    setNote(null);
+    if (!keep) return;
+    if (id) commit(prev => (text ? prev.map(s => (s.id === id && s.type === 'text' ? { ...s, text } : s)) : prev.filter(s => s.id !== id)));
+    else if (text) commit(prev => [...prev, { id: uid(), type: 'text', x, y, text, color }]);
+  }
+
+  function save() {
+    if (!name.trim()) {
+      setNameError(true);
+      nameInput.current?.focus();
+      return;
+    }
+    onSave({ name: name.trim(), side, shapes, tags });
+  }
+
+  const movable = tool === 'select' || tool === 'agent';
+  const hint = tool !== 'agent' ? TOOLS.find(t => t.id === tool)?.hint
+    : ability ? `Click the map to place ${ability.name}.`
+    : agent ? `Click the map to place ${agent.name}, or choose an ability.`
+    : 'Choose an agent.';
 
   return (
-    <div>
-      {/* ── Top bar ── */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px', flexWrap: 'wrap' }}>
-        <input
-          value={stratName}
-          onChange={e => setStratName(e.target.value)}
-          placeholder="Strat name…"
-          style={{ flex: 1, minWidth: '180px', background: '#111318', border: '1px solid #1e2128', borderRadius: '6px', padding: '9px 14px', color: '#e2e4ea', fontFamily: 'var(--font-dm-mono)', fontSize: '13px', outline: 'none' }}
-        />
-        <div style={{ display: 'flex', gap: '4px' }}>
-          {(['attack', 'defense'] as const).map(s => (
-            <button key={s} onClick={() => setSide(s)}
-              style={{ padding: '9px 16px', background: side === s ? (s === 'attack' ? '#ff475720' : '#4ecdc420') : 'transparent', border: `1px solid ${side === s ? (s === 'attack' ? '#ff4757' : '#4ecdc4') : '#1e2128'}`, borderRadius: '6px', color: side === s ? (s === 'attack' ? '#ff4757' : '#4ecdc4') : '#5a5f72', fontFamily: 'var(--font-dm-mono)', fontSize: '11px', letterSpacing: '2px', textTransform: 'uppercase', cursor: 'pointer', fontWeight: 'bold' }}>
-              {s === 'attack' ? 'ATK' : 'DEF'}
-            </button>
-          ))}
+    <main id="content" className="flex flex-col lg:h-[calc(100dvh-61px)]">
+      <h1 className="sr-only">{initial.name ? `Edit ${initial.name}` : `New strat on ${map.name}`}</h1>
+
+      {/* ── Name and save ── */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 sm:px-6">
+        <Link href={backHref} className="btn btn-sm btn-ghost -ml-2">
+          <ArrowLeft size={17} aria-hidden /> <span className="max-sm:sr-only">{backLabel}</span>
+        </Link>
+        <div className="order-last w-full sm:order-none sm:w-auto sm:min-w-[220px] sm:max-w-md sm:flex-1">
+          <input
+            ref={nameInput}
+            value={name}
+            onChange={e => { setName(e.target.value); setNameError(false); }}
+            placeholder="Name this strat"
+            aria-label="Strat name"
+            aria-invalid={nameError}
+            aria-describedby={nameError ? 'name-error' : undefined}
+            className={`field font-semibold ${nameError ? '!border-loss' : ''}`}
+          />
+          {nameError && <p id="name-error" role="alert" className="mt-1 text-sm text-loss">Give the strat a name to save it.</p>}
         </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
-          <button onClick={() => setShapes(p => p.slice(0, -1))} style={btnBase}>Undo</button>
-          <button onClick={() => setShapes([])} style={btnBase}>Clear</button>
-          <button onClick={handleSave} style={{ ...btnBase, background: '#e8ff47', color: '#0a0b0e', borderColor: '#e8ff47', fontWeight: 'bold' }}>
-            Save
-          </button>
+        <div className="ml-auto flex items-center gap-1">
+          <button type="button" onClick={undo} disabled={!history.past.length} aria-label="Undo" title="Undo (Ctrl Z)" className="btn btn-icon btn-ghost"><Undo2 size={18} aria-hidden /></button>
+          <button type="button" onClick={redo} disabled={!history.next.length} aria-label="Redo" title="Redo (Ctrl Shift Z)" className="btn btn-icon btn-ghost"><Redo2 size={18} aria-hidden /></button>
+          <button type="button" onClick={() => setClearing(true)} disabled={!shapes.length} aria-label="Clear the map" title="Clear the map" className="btn btn-icon btn-ghost"><Trash2 size={18} aria-hidden /></button>
+          <button type="button" onClick={save} disabled={saving} className="btn btn-md btn-primary ml-2">{saving ? 'Saving…' : 'Save strat'}</button>
         </div>
       </div>
 
-      {/* ── Tags ── */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
-        <span style={label}>Tags</span>
-        {STRAT_TAGS.map(tag => {
-          const active = tags.includes(tag);
-          return (
-            <button key={tag}
-              onClick={() => setTags(prev => active ? prev.filter(t => t !== tag) : [...prev, tag])}
-              style={{ padding: '3px 10px', background: active ? '#e8ff4720' : 'transparent', border: `1px solid ${active ? '#e8ff47' : '#2a2d38'}`, borderRadius: '20px', color: active ? '#e8ff47' : '#5a5f72', fontFamily: 'var(--font-dm-mono)', fontSize: '10px', letterSpacing: '1px', cursor: 'pointer', transition: 'all 0.12s' }}>
-              {tag}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ── Editor ── */}
-      <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-
-        {/* Canvas */}
-        <div style={{ position: 'relative', width: CANVAS, height: CANVAS, backgroundImage: `url(${mapImageUrl})`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', backgroundColor: '#060810', borderRadius: '10px', overflow: 'hidden', cursor, flexShrink: 0, border: '1px solid #1e2128' }}>
-          <Stage width={CANVAS} height={CANVAS} ref={stageRef} pixelRatio={window.devicePixelRatio} onMouseDown={handleDown} onMouseMove={handleMove} onMouseUp={handleUp}>
-            <Layer>{allShapes.map(renderShape)}</Layer>
-          </Stage>
-          {textPos && (
-            <input
-              ref={textInputRef}
-              value={textVal}
-              onChange={e => setTextVal(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') confirmText(); }}
-              onBlur={confirmText}
-              style={{ position: 'fixed', left: textPos.sx + 4, top: textPos.sy - 12, minWidth: '120px', background: 'rgba(6,8,16,0.92)', border: 'none', borderBottom: `2px solid ${color}`, color, fontFamily: 'DM Mono, monospace', fontSize: '14px', fontWeight: 'bold', outline: 'none', padding: '3px 8px', zIndex: 9999, borderRadius: '2px' }}
-            />
-          )}
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[240px_minmax(0,1fr)_304px]">
+        {/* ── Map: stays in view on a phone while tools and agents scroll under it ── */}
+        <div className="z-20 aspect-square max-h-[52dvh] min-h-0 w-full bg-ground p-2 max-lg:border-b max-lg:border-line max-lg:[@media(min-height:640px)]:sticky max-lg:top-nav lg:order-2 lg:aspect-auto lg:h-full lg:max-h-none lg:p-4"
+          // The browser would move the focus to the canvas and close the note that this press just opened.
+          onMouseDown={e => {
+            if (!(e.target instanceof HTMLCanvasElement)) return;
+            e.preventDefault();
+            const focused = document.activeElement as HTMLElement | null;
+            if (focused !== noteInput.current) focused?.blur();
+          }}
+        >
+          <MapCanvas
+            map={map}
+            shapes={preview ? [...shapes, preview] : shapes}
+            callouts={callouts}
+            selectedId={selected}
+            cursor={tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'erase' ? 'pointer' : 'crosshair'}
+            movable={movable}
+            onDown={down}
+            onDraw={draw}
+            onErase={erase}
+            onPress={id => {
+              if (tool === 'erase') { erase(id); return true; }
+              if (movable) { setSelected(id); return true; }
+              return false;
+            }}
+            onMove={(id, dx, dy) => { if (dx || dy) commit(prev => prev.map(s => (s.id === id ? translate(s, dx, dy) : s))); }}
+            onEditText={id => {
+              const s = shapes.find(x => x.id === id);
+              if (s?.type === 'text' && movable) setNote({ id, x: s.x, y: s.y, value: s.text });
+            }}
+            overlay={size => note && (
+              <input
+                ref={noteInput}
+                autoFocus
+                aria-label="Note on the map"
+                placeholder="Type, then Enter"
+                value={note.value}
+                onChange={e => setNote({ ...note, value: e.target.value })}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') closeNote(true);
+                  if (e.key === 'Escape') closeNote(false);
+                }}
+                onBlur={() => closeNote(true)}
+                className="absolute z-10 h-10 w-44 rounded-ctl border border-ink bg-ground px-3 text-base text-ink"
+                style={{
+                  left: Math.max(0, Math.min((note.x / SPACE) * size, size - 176)),
+                  top: Math.max(0, Math.min((note.y / SPACE) * size - 12, size - 40)),
+                }}
+              />
+            )}
+          />
         </div>
 
-        {/* ── Right panel ── */}
-        <div style={{ width: '210px', height: CANVAS, flexShrink: 0, display: 'flex', flexDirection: 'column', background: '#111318', border: '1px solid #1e2128', borderRadius: '10px', overflow: 'hidden' }}>
-
-          {/* Tools */}
-          <div style={{ padding: '16px 14px 12px' }}>
-            <div style={label}>Tools</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px', marginTop: '10px' }}>
+        {/* ── Tools ── */}
+        <div className="flex flex-col gap-5 border-line p-4 lg:order-1 lg:overflow-y-auto lg:border-r">
+          <section aria-label="Tools">
+            <div className="grid grid-cols-7 gap-1.5 lg:grid-cols-4">
               {TOOLS.map(t => (
-                <button key={t.id} onClick={() => pickTool(t.id)} title={t.label}
-                  style={{ aspectRatio: '1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '15px', fontWeight: 'bold', background: tool === t.id ? '#1e2128' : 'transparent', border: `1px solid ${tool === t.id ? '#e8ff47' : '#2a2d38'}`, borderRadius: '6px', color: tool === t.id ? '#e8ff47' : '#5a5f72', cursor: 'pointer', transition: 'all 0.15s' }}>
-                  {t.icon}
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => pick(t.id)}
+                  aria-pressed={tool === t.id}
+                  title={`${t.label} (${t.key.toUpperCase()})`}
+                  className={`flex h-14 flex-col items-center justify-center gap-1 rounded-ctl border text-xs font-semibold transition-colors duration-150 ${
+                    tool === t.id ? 'border-ink bg-ink text-ground' : 'border-line bg-panel text-soft hover:border-edge hover:text-ink'
+                  }`}
+                >
+                  <t.icon size={18} aria-hidden /> {t.label}
                 </button>
               ))}
             </div>
-            {tool !== 'agent' && (
-              <div style={{ fontFamily: 'var(--font-dm-mono)', fontSize: '10px', color: '#5a5f72', marginTop: '8px', opacity: 0.7 }}>
-                {tool === 'arrow' && 'Click and drag'}
-                {tool === 'path'  && 'Draw freely'}
-                {tool === 'circle'&& 'Click and drag (radius)'}
-                {tool === 'text'  && 'Click → type → Enter'}
-                {tool === 'wall'  && 'Click and drag (wall line)'}
+            <p className="mt-2.5 min-h-[58px] text-sm leading-snug text-muted max-lg:min-h-0" aria-live="polite">{hint}</p>
+          </section>
+
+          <section aria-label="Colour" className="flex gap-2.5 lg:-mt-2 lg:justify-between lg:gap-0">
+            {DRAW_COLORS.map(c => (
+              <button
+                key={c.value}
+                type="button"
+                onClick={() => setColor(c.value)}
+                aria-label={c.name}
+                title={c.name}
+                aria-pressed={color === c.value}
+                className={`size-7 rounded-full border-2 border-ground coarse:size-10 ${color === c.value ? 'ring-2 ring-ink' : 'ring-1 ring-line hover:ring-edge'}`}
+                style={{ background: c.value }}
+              />
+            ))}
+          </section>
+
+          <section>
+            <h2 className="mb-2 font-sans text-[15px] font-semibold text-soft">Side</h2>
+            <Segmented
+              label="Side"
+              value={side}
+              onChange={setSide}
+              options={[{ value: 'attack', label: 'Attack', tone: 'text-atk' }, { value: 'defense', label: 'Defense', tone: 'text-def' }]}
+            />
+          </section>
+
+          <section>
+            <h2 className="mb-2 font-sans text-[15px] font-semibold text-soft">Tags</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {STRAT_TAGS.map(t => (
+                <Chip key={t} active={tags.includes(t)} onClick={() => setTags(prev => (prev.includes(t) ? prev.filter(x => x !== t) : [...prev, t]))}>{t}</Chip>
+              ))}
+            </div>
+          </section>
+
+          <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-[15px] text-soft">
+            <input type="checkbox" checked={callouts} onChange={toggleCallouts} className="size-[18px] accent-ink" /> Show callouts
+          </label>
+        </div>
+
+        {/* ── Agents ── */}
+        <section ref={agentPanel} aria-label="Agents" className="flex scroll-mt-[calc(min(100vw,52dvh)-24px)] min-h-0 flex-col border-line max-lg:border-t lg:order-3 lg:border-l">
+          <div className="border-b border-line p-4">
+            {agent ? (
+              <>
+                <div className="mb-3 flex items-center gap-3">
+                  <AgentAvatar icon={agent.icon} role={agent.role} size={36} />
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <p className="font-semibold">{agent.name}</p>
+                    <p className="truncate text-sm text-muted">{ability ? ability.name : 'Portrait'}</p>
+                  </div>
+                  <button type="button" onClick={() => pick('select')} className="btn btn-sm btn-ghost">Done</button>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {agent.abilities.map(a => (
+                    <button
+                      key={a.slot}
+                      type="button"
+                      onClick={() => setAbility(ability?.slot === a.slot ? null : a)}
+                      aria-pressed={ability?.slot === a.slot}
+                      title={a.name}
+                      className={`flex h-14 flex-col items-center justify-center gap-0.5 rounded-ctl border text-xs font-semibold ${
+                        ability?.slot === a.slot ? 'border-ink bg-lifted text-ink' : 'border-line bg-panel text-muted hover:border-edge hover:text-ink'
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={a.icon} alt={a.name} width={24} height={24} className="size-6 object-contain" />
+                      {SLOT_LABELS[a.slot]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {(['all', ...ROLES] as const).map(r => (
+                  <Chip key={r} active={role === r} onClick={() => setRole(r)}>{r === 'all' ? 'All' : r}</Chip>
+                ))}
               </div>
             )}
           </div>
-
-          {/* Colors */}
-          <div style={{ padding: '0 14px 14px' }}>
-            <div style={label}>Color</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '5px', marginTop: '10px' }}>
-              {COLORS.map(c => (
-                <button key={c} onClick={() => setColor(c)}
-                  style={{ height: '22px', background: c, border: `2px solid ${color === c ? '#e2e4ea' : 'transparent'}`, borderRadius: '4px', cursor: 'pointer', transition: 'border 0.1s' }}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div style={{ height: '1px', background: '#1e2128', margin: '0 14px' }} />
-
-          {/* Ability picker — visible when an agent is selected */}
-          {selAgent && (
-            <>
-              <div style={{ padding: '10px 12px 10px', borderBottom: '1px solid #1e2128' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '8px' }}>
-                  <div style={{ width: '20px', height: '20px', borderRadius: '50%', overflow: 'hidden', background: ROLE_COLORS[selAgent.role], flexShrink: 0 }}>
-                    <img src={selAgent.icon} alt={selAgent.name} width={20} height={20} style={{ display: 'block', objectFit: 'cover' }} />
-                  </div>
-                  <span style={{ fontFamily: 'var(--font-dm-mono)', fontSize: '10px', color: ROLE_COLORS[selAgent.role], letterSpacing: '1px' }}>
-                    {selAgent.name.toUpperCase()}
-                  </span>
-                  <button onClick={() => { setSelAbility(null); setSelAgent(null); setTool('arrow'); }}
-                    style={{ marginLeft: 'auto', background: 'transparent', border: 'none', color: '#5a5f72', cursor: 'pointer', fontSize: '12px', padding: '0 2px' }}>✕</button>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
-                  {selAgent.abilities.map(ability => {
-                    const active = selAbility?.slot === ability.slot;
-                    const rc = ROLE_COLORS[selAgent.role];
-                    return (
-                      <button key={ability.slot}
-                        onClick={() => setSelAbility(active ? null : ability)}
-                        title={`${SLOT_LABELS[ability.slot]} — ${ability.name}`}
-                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', padding: '6px 2px 4px', background: active ? '#1e2128' : 'transparent', border: `1px solid ${active ? rc : '#2a2d38'}`, borderRadius: '6px', cursor: 'pointer', transition: 'all 0.12s' }}
-                      >
-                        <div style={{ position: 'relative', width: 20, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          <span style={{ position: 'absolute', fontSize: 9, fontWeight: 'bold', color: active ? rc : '#5a5f72' }}>{SLOT_LABELS[ability.slot]}</span>
-                          <img src={ability.icon} alt={ability.name} width={20} height={20}
-                            style={{ position: 'relative', zIndex: 1, display: 'block', objectFit: 'contain', opacity: active ? 1 : 0.6 }}
-                            onLoad={(e) => { (e.target as HTMLImageElement).style.visibility = 'visible'; }}
-                            onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }}
-                          />
-                        </div>
-                        <span style={{ fontFamily: 'var(--font-dm-mono)', fontSize: '8px', color: active ? rc : '#5a5f72', fontWeight: 'bold' }}>
-                          {SLOT_LABELS[ability.slot]}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Agents */}
-          <div className="agents-scroll" style={{ flex: 1, overflowY: 'auto', padding: '12px 10px 10px' }}>
-            <div style={{ ...label, paddingLeft: '4px', marginBottom: '10px' }}>Agents</div>
-            {(['Duelist', 'Controller', 'Initiator', 'Sentinel'] as AgentRole[]).map(role => (
-              <div key={role} style={{ marginBottom: '10px' }}>
-                <div style={{ fontFamily: 'var(--font-dm-mono)', fontSize: '8px', letterSpacing: '2px', color: ROLE_COLORS[role], textTransform: 'uppercase', marginBottom: '6px', paddingLeft: '2px' }}>
-                  {role}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px' }}>
-                  {AGENTS.filter(a => a.role === role).map(agent => {
-                    const active = selAgent?.name === agent.name;
-                    return (
-                      <button key={agent.name}
-                        onClick={() => { pickTool('agent'); setSelAgent(agent); }}
-                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px', padding: '8px 4px 6px', background: active ? '#1e2128' : 'transparent', border: `1px solid ${active ? ROLE_COLORS[role] : 'transparent'}`, borderRadius: '6px', cursor: 'pointer', transition: 'all 0.15s' }}
-                      >
-                        <div style={{ width: '34px', height: '34px', borderRadius: '50%', overflow: 'hidden', background: ROLE_COLORS[role], border: active ? `2px solid ${ROLE_COLORS[role]}` : '2px solid transparent', flexShrink: 0, boxShadow: active ? `0 0 8px ${ROLE_COLORS[role]}60` : 'none' }}>
-                          <img src={agent.icon} alt={agent.name} width={34} height={34} style={{ display: 'block', objectFit: 'cover' }} />
-                        </div>
-                        <span style={{ fontFamily: 'var(--font-dm-mono)', fontSize: '9px', color: active ? '#e2e4ea' : '#8a90a2', textAlign: 'center', lineHeight: 1.2 }}>
-                          {agent.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+          <div className="grid min-h-0 grid-cols-[repeat(auto-fill,minmax(60px,1fr))] content-start gap-1.5 p-4 lg:overflow-y-auto">
+            {AGENTS.filter(a => role === 'all' || a.role === role).map(a => (
+              <button
+                key={a.name}
+                type="button"
+                aria-pressed={agent?.name === a.name}
+                onClick={() => placeAgent(a)}
+                className={`flex min-w-0 flex-col items-center gap-1 rounded-ctl border p-1 ${agent?.name === a.name ? 'border-ink bg-raised' : 'border-transparent hover:bg-raised'}`}
+              >
+                <AgentAvatar icon={a.icon} role={a.role} size={48} />
+                <span className="w-full truncate text-center text-xs font-medium text-soft">{a.name}</span>
+              </button>
             ))}
           </div>
-
-        </div>
+        </section>
       </div>
 
-      {/* ── Hint ── */}
-      {tool === 'agent' && selAgent && (
-        <div style={{ marginTop: '10px', fontFamily: 'var(--font-dm-mono)', fontSize: '11px', color: ROLE_COLORS[selAgent.role as AgentRole], display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span>⬟</span>
-          {selAbility
-            ? <span>Click on the map to place <strong>{selAbility.name}</strong> ({SLOT_LABELS[selAbility.slot]}) — drag to reposition</span>
-            : <span>Click on the map to place <strong>{selAgent.name}</strong> — or select an ability above</span>
-          }
-        </div>
-      )}
-
-      <Modal
-        isOpen={alertOpen}
-        title="Missing name"
-        message="Give your strat a name before saving."
-        confirmLabel="OK"
-        onConfirm={() => setAlertOpen(false)}
+      <Confirm
+        open={clearing}
+        onClose={() => setClearing(false)}
+        title="Clear the map?"
+        message="Everything drawn is removed. Undo can still bring it back."
+        confirmLabel="Clear"
+        onConfirm={() => { commit(() => []); setSelected(null); }}
       />
-    </div>
+    </main>
   );
 }
-
-function uid() { return crypto.randomUUID(); }

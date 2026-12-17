@@ -1,72 +1,37 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useTeamList, type Row } from '@/lib/hooks/useTeamList';
 import type { MatchNote } from '@/lib/types';
 
-type MatchCreate = { mapSlug: string; mapName: string; date: string; opponent: string; atkScore: number; defScore: number; oppScore: number; notes: string };
+export type MatchInput = Omit<MatchNote, 'id' | 'createdAt' | 'mapSlug' | 'mapName'>;
 
-function toNote(row: Record<string, unknown>): MatchNote {
+function toNote(row: Row): MatchNote {
   return {
     id: row.id as string,
     mapSlug: row.map_slug as string,
     mapName: row.map_name as string,
     date: row.date as string,
     opponent: row.opponent as string,
-    atkScore: row.atk_score as number,
-    defScore: row.def_score as number,
-    oppScore: row.opp_score as number,
-    notes: row.notes as string,
+    atkScore: Number(row.atk_score ?? 0),
+    defScore: Number(row.def_score ?? 0),
+    oppScore: Number(row.opp_score ?? 0),
+    notes: (row.notes as string) ?? '',
     createdAt: row.created_at as string,
   };
 }
 
-export function useMatchNotes(mapSlug?: string, teamSlug?: string) {
-  const [notes, setNotes] = useState<MatchNote[]>([]);
+const toRow = (n: MatchInput): Row => ({
+  date: n.date, opponent: n.opponent, atk_score: n.atkScore, def_score: n.defScore, opp_score: n.oppScore, notes: n.notes,
+});
 
-  const fetchAll = useCallback(async () => {
-    if (!teamSlug) return;
-    const params = new URLSearchParams();
-    if (mapSlug) params.set('map', mapSlug);
-    const res = await fetch(`/api/match-notes?${params}`);
-    const data = await res.json();
-    setNotes((data ?? []).map(toNote));
-  }, [mapSlug, teamSlug]);
+export type Result = 'win' | 'loss' | 'draw';
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+export function getResult(n: Pick<MatchNote, 'atkScore' | 'defScore' | 'oppScore'>): Result {
+  const ours = n.atkScore + n.defScore;
+  return ours > n.oppScore ? 'win' : ours < n.oppScore ? 'loss' : 'draw';
+}
 
-  async function add(data: MatchCreate) {
-    const res = await fetch('/api/match-notes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        map_slug: data.mapSlug, map_name: data.mapName,
-        date: data.date, opponent: data.opponent,
-        atk_score: data.atkScore, def_score: data.defScore,
-        opp_score: data.oppScore, notes: data.notes,
-      }),
-    });
-    const row = await res.json();
-    if (row) setNotes(prev => [toNote(row), ...prev]);
-  }
-
-  async function remove(id: string) {
-    await fetch(`/api/match-notes/${id}`, { method: 'DELETE' });
-    setNotes(prev => prev.filter(n => n.id !== id));
-  }
-
-  async function update(id: string, data: Partial<MatchNote>) {
-    const body: Record<string, unknown> = {};
-    if (data.date !== undefined)     body.date      = data.date;
-    if (data.opponent !== undefined) body.opponent  = data.opponent;
-    if (data.atkScore !== undefined) body.atk_score = data.atkScore;
-    if (data.defScore !== undefined) body.def_score = data.defScore;
-    if (data.oppScore !== undefined) body.opp_score = data.oppScore;
-    if (data.notes !== undefined)    body.notes     = data.notes;
-    await fetch(`/api/match-notes/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    setNotes(prev => prev.map(n => n.id === id ? { ...n, ...data } : n));
-  }
-
-  return { notes, add, remove, update };
+export function useMatchNotes(mapSlug?: string) {
+  const { items: notes, status, reload, create, patch, remove } = useTeamList('match-notes', toNote, mapSlug);
+  const add = (map: { slug: string; name: string }, n: MatchInput) => create({ map_slug: map.slug, map_name: map.name, ...toRow(n) });
+  const update = (id: string, n: MatchInput) => patch(id, toRow(n), n);
+  return { notes, status, reload, add, update, remove };
 }

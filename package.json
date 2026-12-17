@@ -12,6 +12,7 @@
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
     "konva": "^9.3.22",
+    "lucide-react": "^1.94.0",
     "next": "14.2.29",
     "react": "^18",
     "react-dom": "^18",

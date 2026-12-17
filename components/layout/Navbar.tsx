@@ -1,98 +1,141 @@
-"use client";
+'use client';
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { LockKeyhole, LockKeyholeOpen, Menu, Search, X } from 'lucide-react';
+import { useCoach } from '@/components/ui/CoachMode';
+import { NAV } from '@/lib/nav';
 
-const links = [
-  { href: "/vod-reviews",  label: "VOD Reviews" },
-  { href: "/anti-strats",  label: "Anti Strats" },
-  { href: "/fundamentals", label: "Fundamentals" },
-  { href: "/strategies",   label: "Strategies" },
-  { href: "/comp",         label: "Compos" },
-  { href: "/match-notes",  label: "Match Notes" },
-  { href: "/planning",     label: "Planning" },
-];
+const CommandPalette = dynamic(() => import('@/components/layout/CommandPalette'), { ssr: false });
+
+function Logo() {
+  return (
+    <Link href="/" className="flex h-11 shrink-0 items-center gap-2.5 rounded-chip" aria-label="Eden1 Coaching, home">
+      <svg viewBox="14 18 72 66" className="h-5 w-auto" aria-hidden><path d="M14 18h26l10 42 10-42h26L50 84Z" fill="#FF4655" /></svg>
+      <span className="title text-lg leading-none">Eden1 <span className="font-semibold text-muted">Coaching</span></span>
+    </Link>
+  );
+}
 
 export function Navbar() {
   const pathname = usePathname();
+  const coach = useCoach();
+  const [menu, setMenu] = useState(false);
+  const [search, setSearch] = useState(false);
+  const closeSearch = useCallback(() => setSearch(false), []);
+
+  useEffect(() => { setMenu(false); setSearch(false); }, [pathname]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const el = e.target as HTMLElement;
+      const typing = el.closest('input, textarea, select, [contenteditable]');
+      if ((e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing)) {
+        e.preventDefault();
+        setSearch(true);
+      }
+      if (e.key === 'Escape') setMenu(false);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    document.body.style.overflow = menu ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [menu]);
+
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const coachLabel = coach.on ? 'Leave coach mode' : 'Coach mode';
+  const CoachIcon = coach.on ? LockKeyholeOpen : LockKeyhole;
 
   return (
-    <nav style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: "0 48px",
-      height: "58px",
-      background: "rgba(15,25,35,0.97)",
-      borderBottom: "1px solid #1E2A38",
-      position: "sticky",
-      top: 0,
-      zIndex: 100,
-      backdropFilter: "blur(12px)",
-    }}>
-      {/* Red top accent line */}
-      <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "2px", background: "linear-gradient(90deg, #FF4655 0%, #FF465580 40%, transparent 100%)" }} />
+    <header className="sticky top-0 z-50 border-b border-line bg-ground">
+      <a href="#content" className="btn btn-md btn-primary absolute left-4 top-2 z-10 -translate-y-20 focus:translate-y-0">Skip to content</a>
 
-      {/* Logo */}
-      <Link href="/" style={{ textDecoration: "none", display: "flex", alignItems: "center", gap: "10px" }}>
-        <div style={{ position: "relative", padding: "4px 0" }}>
-          {/* Corner brackets */}
-          <span style={{ position: "absolute", top: 0, left: -6, width: 6, height: 6, borderTop: "1.5px solid #FF4655", borderLeft: "1.5px solid #FF4655" }} />
-          <span style={{ position: "absolute", bottom: 0, right: -6, width: 6, height: 6, borderBottom: "1.5px solid #FF4655", borderRight: "1.5px solid #FF4655" }} />
-          <span style={{
-            fontFamily: "var(--font-bebas)",
-            fontSize: "22px",
-            letterSpacing: "5px",
-            color: "#ECE8E1",
-            display: "block",
-          }}>
-            EDEN1
-          </span>
-        </div>
-        <span style={{ width: "1px", height: "18px", background: "#2B3340" }} />
-        <span style={{
-          fontFamily: "var(--font-dm-mono)",
-          fontSize: "9px",
-          letterSpacing: "3px",
-          color: "#FF4655",
-          textTransform: "uppercase",
-        }}>
-          COACHING
-        </span>
-      </Link>
+      <div className="flex h-nav items-center gap-4 px-4 sm:px-6 lg:px-8">
+        <Logo />
 
-      {/* Nav links */}
-      <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
-        {links.map(({ href, label }) => {
-          const active = pathname.startsWith(href);
-          return (
-            <Link key={href} href={href} style={{ textDecoration: "none", position: "relative", padding: "6px 14px" }}>
-              {active && (
-                <span style={{
-                  position: "absolute",
-                  bottom: 0, left: "50%",
-                  transform: "translateX(-50%)",
-                  width: "calc(100% - 20px)",
-                  height: "2px",
-                  background: "#FF4655",
-                  borderRadius: "1px",
-                }} />
-              )}
-              <span style={{
-                fontFamily: "var(--font-dm-mono)",
-                fontSize: "10px",
-                letterSpacing: "2px",
-                textTransform: "uppercase",
-                color: active ? "#ECE8E1" : "#7A8899",
-                transition: "color 0.15s",
-                display: "block",
-              }}>
-                {label}
-              </span>
+        <nav aria-label="Main" className="ml-4 hidden h-full items-stretch xl:flex">
+          {NAV.map(({ href, label }) => (
+            <Link
+              key={href}
+              href={href}
+              aria-current={isActive(href) ? 'page' : undefined}
+              className={`relative flex items-center px-3 text-[15px] font-medium transition-colors duration-150 ${
+                isActive(href)
+                  ? 'text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-t-sm after:bg-brand'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              {label}
             </Link>
-          );
-        })}
+          ))}
+        </nav>
+
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" onClick={() => setSearch(true)} className="btn btn-sm btn-secondary hidden font-medium text-soft sm:inline-flex">
+            <Search size={16} aria-hidden /> Search
+            <kbd className="ml-3 rounded border border-edge/60 px-1.5 font-sans text-xs text-muted">/</kbd>
+          </button>
+          <button type="button" onClick={() => setSearch(true)} aria-label="Search" className="btn btn-icon btn-ghost sm:hidden">
+            <Search size={20} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => (coach.on ? coach.leave() : coach.request())}
+            aria-pressed={coach.on}
+            title={coachLabel}
+            className={`btn btn-sm hidden sm:inline-flex ${coach.on ? 'border border-win/40 bg-win/10 text-win hover:bg-win/20' : 'btn-ghost'}`}
+          >
+            <CoachIcon size={16} aria-hidden /> {coach.on ? 'Coach mode on' : 'Coach mode'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMenu(m => !m)}
+            aria-expanded={menu}
+            aria-controls="mobile-menu"
+            aria-label={menu ? 'Close menu' : 'Open menu'}
+            className="btn btn-icon btn-ghost xl:hidden"
+          >
+            {menu ? <X size={22} aria-hidden /> : <Menu size={22} aria-hidden />}
+          </button>
+        </div>
       </div>
-    </nav>
+
+      {menu && (
+        <nav id="mobile-menu" aria-label="Main" className="fixed inset-x-0 bottom-0 top-nav z-50 overflow-y-auto bg-ground px-4 pb-8 pt-3 sm:px-6 xl:hidden">
+          <ul className="mx-auto grid max-w-3xl gap-1 sm:grid-cols-2">
+            {NAV.map(({ href, label, hint, icon: Icon }) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  onClick={() => setMenu(false)}
+                  aria-current={isActive(href) ? 'page' : undefined}
+                  className={`flex items-center gap-4 rounded-ctl px-3 py-3 ${isActive(href) ? 'bg-raised' : 'hover:bg-panel'}`}
+                >
+                  <Icon size={22} className={isActive(href) ? 'text-brand' : 'text-muted'} aria-hidden />
+                  <span>
+                    <span className="block text-[17px] font-semibold">{label}</span>
+                    <span className="block text-sm text-muted">{hint}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => { setMenu(false); if (coach.on) coach.leave(); else coach.request(); }}
+            className="btn btn-md btn-secondary mt-5 w-full sm:hidden"
+          >
+            <CoachIcon size={18} aria-hidden /> {coachLabel}
+          </button>
+        </nav>
+      )}
+
+      {search && <CommandPalette onClose={closeSearch} />}
+    </header>
   );
 }

@@ -1,0 +1,17 @@
+export const FUNDAMENTALS = [
+  { id: 'communication', label: 'Communication' },
+  { id: 'pmar', label: 'PMAR' },
+  { id: 'trading', label: 'Trading' },
+  { id: 'spacing', label: 'Spacing and contacting' },
+  { id: 'numerical', label: 'Numerical situations' },
+  { id: 'keywords', label: 'Keywords' },
+  { id: 'philosophy', label: 'Team philosophy' },
+  { id: 'leading', label: 'Leading and IGL' },
+  { id: 'tempo', label: 'Tempo' },
+  { id: 'roles', label: 'Roles' },
+  { id: 'plays', label: 'Types of plays' },
+  { id: 'mapcontrol', label: 'Map control' },
+  { id: 'economy', label: 'Economy' },
+  { id: 'retakes', label: 'Retakes and rotations' },
+  { id: 'bunker', label: 'Bunker and low HP' },
+] as const;
