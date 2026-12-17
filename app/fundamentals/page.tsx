@@ -93,7 +93,7 @@ const PLAYS = [
 ];
 
 const TEMPOS = [
-  { name: 'Slow tempo', pros: ['Low risk playstyle', 'Easier to take information', 'Easier to control the game', 'Easier to master'], cons: ['Harder for the opponent to read', 'Hard to deal with when opponent has no answers'] },
+  { name: 'Slow tempo', pros: ['Low risk playstyle', 'Easier to take information', 'Easier to control the game', 'Easier to master'], cons: ['Easier for the opponent to read', 'Hard to deal with when opponent has no answers'] },
   { name: 'Medium tempo', pros: ['Mixed tempo', 'Shifts from defaults to fast executes', 'More reliable on good mid-round calls'], cons: ['Harder to master', 'Hard to be in control of the game'] },
   { name: 'Fast tempo', pros: ['High risk, high reward', 'Harder for opponent to read', 'Nobody can stop W-press'], cons: ['Relies a lot on individualism', 'Easy to read and adapt', 'Selling fakes only vs teams that over-rotate early'] },
 ];
